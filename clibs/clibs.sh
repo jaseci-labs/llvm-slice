@@ -263,7 +263,11 @@ build_raylib() {
             flags="$flags -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -I$src/src/external/glfw/include"
             units="$units rglfw"
             case "$platform" in
-                linux-*) flags="$flags -D_GLFW_X11" ;;
+                # GLFW loads X11's libraries as the program runs, and one function
+                # of raylib's own calls Xlib where a link would have to find it: the
+                # image on the clipboard, which is then Windows' alone, as it is on
+                # macOS.
+                linux-*) flags="$flags -D_GLFW_X11 -DSUPPORT_CLIPBOARD_IMAGE=0" ;;
                 # GLFW's Cocoa window is Objective-C in files named .c.
                 macos-*) glfw="-x objective-c" ;;
             esac

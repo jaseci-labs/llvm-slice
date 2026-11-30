@@ -74,7 +74,10 @@ with two.
   CoreGraphics and IOKit on macOS (whose stubs the runtimes slice ships),
   `opengl32`, `gdi32`, `winmm` and `shell32` on Windows, and nothing of X11 or
   OpenGL on Linux, which `clibs.sh` checks. The X11 headers GLFW is compiled
-  against are the build container's (`libX11-devel` and the extensions').
+  against are the build container's (`libX11-devel` and the extensions'). One
+  function of raylib's own calls Xlib directly, `GetClipboardImage`, and is
+  built out on Linux (`SUPPORT_CLIPBOARD_IMAGE=0`): it answers no image there,
+  as it does on macOS.
 - **On a page its window is a canvas** (`wasm32-wasi`), and its platform is
   this directory's: `raylib/rcore_web_host.c` and `raylib/raudio_web_host.c`,
   which `raylib/web-host.patch` includes from raylib's `rcore.c` and
