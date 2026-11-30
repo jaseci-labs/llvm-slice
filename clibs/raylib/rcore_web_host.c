@@ -5,7 +5,8 @@
 *   The window is a canvas of the page and the graphics device its WebGL 2 context, which the
 *   module reaches through the OpenGL ES 3.0 calls it imports. The page gives the module the
 *   few things below (web_host_*), and tells it what its user does by calling what the module
-*   exports (web_key, web_mouse_move, ...).
+*   exports (web_key, web_mouse_move, ...), which the module takes in when it next polls its
+*   input.
 *
 *   A program's loop is the one it writes for a desktop: the page suspends the module where a
 *   desktop waits. SwapScreenBuffer (web_host_frame) returns when the page has shown the frame
@@ -37,69 +38,160 @@ extern void web_host_cursor_shown(int shown);
 // What the page calls
 //----------------------------------------------------------------------------------
 
+// The page tells the module what its user did while the module is suspended, which is in
+// the middle of a frame's end. What it tells is kept in the order told, and takes effect
+// when the frame's input is polled, after the frame before has been closed: so a key that
+// went down since the last poll is one pressed in the next frame, as a desktop's is.
+typedef enum { WEB_KEY, WEB_CHAR, WEB_MOUSE_MOVE, WEB_MOUSE_BUTTON, WEB_MOUSE_WHEEL, WEB_CURSOR_CAPTURED, WEB_FULLSCREEN, WEB_FOCUSED } WebEventKind;
+
+typedef struct WebEvent {
+    WebEventKind kind;
+    int a, b, c;            // A key, whether it is down and whether it repeats; a button and whether it is down; a codepoint; a state
+    float x, y, dx, dy;     // The pointer's place and how far it moved; the wheel's turn
+} WebEvent;
+
+#define WEB_MAX_EVENTS 256
+
+static WebEvent webEvents[WEB_MAX_EVENTS] = { 0 };
+static int webEventCount = 0;
+
+// A full queue keeps what it has: the program is not polling, and the oldest news is the
+// news it will act on first.
+static void WebTold(WebEvent event)
+{
+    if (webEventCount < WEB_MAX_EVENTS) webEvents[webEventCount++] = event;
+}
+
 #define WEB_EXPORT(name) __attribute__((export_name(#name))) void name
 
 WEB_EXPORT(web_key)(int key, int down, int repeat)
 {
-    if ((key <= 0) || (key >= MAX_KEYBOARD_KEYS)) return;
-
-    if (repeat) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
-    else CORE.Input.Keyboard.currentKeyState[key] = down? 1 : 0;
-
-    if (down && !repeat && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
-    {
-        CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
-        CORE.Input.Keyboard.keyPressedQueueCount++;
-    }
+    WebTold((WebEvent){ .kind = WEB_KEY, .a = key, .b = down, .c = repeat });
 }
 
 WEB_EXPORT(web_char)(int codepoint)
 {
-    if (CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE)
-    {
-        CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount] = codepoint;
-        CORE.Input.Keyboard.charPressedQueueCount++;
-    }
+    WebTold((WebEvent){ .kind = WEB_CHAR, .a = codepoint });
 }
 
-// The pointer at (x, y) of the canvas, having moved by (dx, dy): a captured pointer has no
-// place, so its moves are added up, as GLFW's disabled cursor does.
+// The pointer at (x, y) of the canvas, having moved by (dx, dy). Moves told one after
+// another are one move: the place is the last, and the distance their sum.
 WEB_EXPORT(web_mouse_move)(float x, float y, float dx, float dy)
 {
-    if (CORE.Input.Mouse.cursorLocked)
+    if ((webEventCount > 0) && (webEvents[webEventCount - 1].kind == WEB_MOUSE_MOVE))
     {
-        CORE.Input.Mouse.currentPosition.x += dx;
-        CORE.Input.Mouse.currentPosition.y += dy;
+        WebEvent *last = &webEvents[webEventCount - 1];
+        last->x = x;
+        last->y = y;
+        last->dx += dx;
+        last->dy += dy;
     }
-    else
-    {
-        CORE.Input.Mouse.currentPosition.x = x;
-        CORE.Input.Mouse.currentPosition.y = y;
-    }
-    CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
+    else WebTold((WebEvent){ .kind = WEB_MOUSE_MOVE, .x = x, .y = y, .dx = dx, .dy = dy });
 }
 
 WEB_EXPORT(web_mouse_button)(int button, int down)
 {
-    if ((button < 0) || (button >= MAX_MOUSE_BUTTONS)) return;
-
-    CORE.Input.Mouse.currentButtonState[button] = down? 1 : 0;
-    CORE.Input.Touch.currentTouchState[button] = down? 1 : 0;
+    WebTold((WebEvent){ .kind = WEB_MOUSE_BUTTON, .a = button, .b = down });
 }
 
 WEB_EXPORT(web_mouse_wheel)(float x, float y)
 {
-    CORE.Input.Mouse.currentWheelMove.x += x;
-    CORE.Input.Mouse.currentWheelMove.y += y;
+    WebTold((WebEvent){ .kind = WEB_MOUSE_WHEEL, .x = x, .y = y });
 }
 
 // The page captured the pointer, or lost it (Escape, another window).
 WEB_EXPORT(web_cursor_captured)(int captured)
 {
-    CORE.Input.Mouse.cursorLocked = captured? true : false;
+    WebTold((WebEvent){ .kind = WEB_CURSOR_CAPTURED, .a = captured });
 }
 
-WEB_EXPORT(web_resized)(int width, int height)
+// The canvas fills the screen, or stopped (Escape, another window).
+WEB_EXPORT(web_fullscreen)(int on)
+{
+    WebTold((WebEvent){ .kind = WEB_FULLSCREEN, .a = on });
+}
+
+WEB_EXPORT(web_focused)(int focused)
+{
+    WebTold((WebEvent){ .kind = WEB_FOCUSED, .a = focused });
+}
+
+WEB_EXPORT(web_close)(void)
+{
+    CORE.Window.shouldClose = true;
+}
+
+static void WebHeard(const WebEvent *event)
+{
+    switch (event->kind)
+    {
+        case WEB_KEY:
+        {
+            int key = event->a;
+            if ((key <= 0) || (key >= MAX_KEYBOARD_KEYS)) break;
+
+            if (event->c) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
+            else CORE.Input.Keyboard.currentKeyState[key] = event->b? 1 : 0;
+
+            if (event->b && !event->c && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
+            {
+                CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
+                CORE.Input.Keyboard.keyPressedQueueCount++;
+            }
+        } break;
+        case WEB_CHAR:
+        {
+            if (CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE)
+            {
+                CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount] = event->a;
+                CORE.Input.Keyboard.charPressedQueueCount++;
+            }
+        } break;
+        case WEB_MOUSE_MOVE:
+        {
+            // A captured pointer has no place, so its moves are added up, as GLFW's
+            // disabled cursor does.
+            if (CORE.Input.Mouse.cursorLocked)
+            {
+                CORE.Input.Mouse.currentPosition.x += event->dx;
+                CORE.Input.Mouse.currentPosition.y += event->dy;
+            }
+            else
+            {
+                CORE.Input.Mouse.currentPosition.x = event->x;
+                CORE.Input.Mouse.currentPosition.y = event->y;
+            }
+            CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
+        } break;
+        case WEB_MOUSE_BUTTON:
+        {
+            if ((event->a < 0) || (event->a >= MAX_MOUSE_BUTTONS)) break;
+
+            CORE.Input.Mouse.currentButtonState[event->a] = event->b? 1 : 0;
+            CORE.Input.Touch.currentTouchState[event->a] = event->b? 1 : 0;
+        } break;
+        case WEB_MOUSE_WHEEL:
+        {
+            CORE.Input.Mouse.currentWheelMove.x += event->x;
+            CORE.Input.Mouse.currentWheelMove.y += event->y;
+        } break;
+        case WEB_CURSOR_CAPTURED: CORE.Input.Mouse.cursorLocked = event->a? true : false; break;
+        case WEB_FULLSCREEN:
+        {
+            if (event->a) FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+            else FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+        } break;
+        case WEB_FOCUSED:
+        {
+            if (event->a) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
+            else FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
+        } break;
+        default: break;
+    }
+}
+
+// The canvas is width by height: the page's layout changed it, or the program did.
+static void WebResized(int width, int height)
 {
     if ((width <= 0) || (height <= 0)) return;
     if ((width == CORE.Window.screen.width) && (height == CORE.Window.screen.height)) return;
@@ -114,24 +206,6 @@ WEB_EXPORT(web_resized)(int width, int height)
     CORE.Window.display.width = width;
     CORE.Window.display.height = height;
     CORE.Window.resizedLastFrame = true;
-}
-
-// The canvas fills the screen, or stopped (Escape, another window).
-WEB_EXPORT(web_fullscreen)(int on)
-{
-    if (on) FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
-    else FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
-}
-
-WEB_EXPORT(web_focused)(int focused)
-{
-    if (focused) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
-    else FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
-}
-
-WEB_EXPORT(web_close)(void)
-{
-    CORE.Window.shouldClose = true;
 }
 
 // Room in the module's memory for what the page hands it (a string GL answers with).
@@ -280,8 +354,7 @@ void SetMousePosition(int x, int y)
 void SetMouseCursor(int cursor) { }
 const char *GetKeyName(int key) { return ""; }
 
-// What happened since the last frame is already in place: the page tells the module as it
-// happens. This closes the last frame's account.
+// Close the last frame's account, then take in what the page told since the last poll.
 void PollInputEvents(void)
 {
 #if SUPPORT_GESTURES_SYSTEM
@@ -307,7 +380,10 @@ void PollInputEvents(void)
     for (int i = 0; i < MAX_TOUCH_POINTS; i++) CORE.Input.Touch.previousTouchState[i] = CORE.Input.Touch.currentTouchState[i];
 
     CORE.Window.resizedLastFrame = false;
-    web_resized(web_host_width(), web_host_height());
+    WebResized(web_host_width(), web_host_height());
+
+    for (int i = 0; i < webEventCount; i++) WebHeard(&webEvents[i]);
+    webEventCount = 0;
 }
 
 //----------------------------------------------------------------------------------

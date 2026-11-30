@@ -93,8 +93,9 @@ the page that hosts it, each by its name:
 
 And the page tells the module what its user does by calling what it exports,
 while the module is suspended: `web_key`, `web_char`, `web_mouse_move`,
-`web_mouse_button`, `web_mouse_wheel`, `web_cursor_captured`, `web_resized`,
-`web_fullscreen`, `web_focused`, `web_close`; `web_audio_pull` for the next
+`web_mouse_button`, `web_mouse_wheel`, `web_cursor_captured`,
+`web_fullscreen`, `web_focused`, `web_close`, each taken in when the program
+next polls its input, as a desktop's events are; `web_audio_pull` for the next
 frames of the mix; `web_alloc` for room in the module's memory. neojac's
 runtime is that page (`rt/hosts/js/` there).
 
