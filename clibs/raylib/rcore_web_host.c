@@ -133,6 +133,9 @@ static void WebHeard(const WebEvent *event)
             if (event->c) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
             else CORE.Input.Keyboard.currentKeyState[key] = event->b? 1 : 0;
 
+            // The exit key closes the window, as it does a desktop's.
+            if ((key == CORE.Input.Keyboard.exitKey) && event->b) CORE.Window.shouldClose = true;
+
             if (event->b && !event->c && (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
             {
                 CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
