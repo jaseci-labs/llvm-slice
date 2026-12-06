@@ -77,12 +77,17 @@ def mk_list(text, name):
 def whole_archive(thin, out):
     """`thin`, an archive gyp's make writes thin (naming its members' objects
     where they are), as an ordinary one holding them, at `out`; an ordinary
-    archive (cargo's) as it is; either without debug information. AR names
-    the archiver (the LLVM release's llvm-ar)."""
+    archive (cargo's) as it is, or, when it holds import members (Rust's
+    raw-dylib imports on Windows), made again from its members; each without
+    debug information. AR names the archiver (the LLVM release's llvm-ar)."""
     with open(thin, "rb") as f:
         magic = f.read(8)
     if magic == b"!<arch>\n":
         # Already an ordinary archive (cargo's).
+        members = archive_members(thin)
+        if any(is_import_member(data) for _, data in members):
+            strip_members(members, out)
+            return
         shutil.copyfile(thin, out)
     else:
         ar = os.environ.get("AR", "ar").split()
@@ -103,6 +108,81 @@ def whole_archive(thin, out):
     # V8's archives gigabytes. STRIP names the stripper (the LLVM release's
     # llvm-strip).
     subprocess.run(os.environ.get("STRIP", "strip").split() + ["--strip-debug", out], check=True)
+
+
+def archive_members(path):
+    """An ordinary archive's members, in order, as (name, bytes): the GNU and
+    COFF formats' (a name ending in '/', or '/<offset>' into the '//' table)
+    and the BSD format's ('#1/<length>', the name before the data); the
+    symbol tables left out."""
+    with open(path, "rb") as f:
+        data = f.read()
+    members = []
+    names = b""
+    k = 8
+    while k + 60 <= len(data):
+        header = data[k : k + 60]
+        raw = header[:16].decode().rstrip()
+        size = int(header[48:58].decode())
+        body = data[k + 60 : k + 60 + size]
+        k += 60 + size + (size & 1)
+        if raw in ("/", "/SYM64/") or raw.startswith("__.SYMDEF"):
+            continue
+        if raw == "//":
+            names = body
+            continue
+        if raw.startswith("#1/"):
+            n = int(raw[3:])
+            name, body = body[:n].rstrip(b"\0").decode(), body[n:]
+            if name.startswith("__.SYMDEF"):
+                continue
+        elif raw.startswith("/"):
+            start = int(raw[1:])
+            name = names[start : names.index(b"/\n", start)].decode()
+        else:
+            name = raw[:-1] if raw.endswith("/") else raw
+        members.append((name, body))
+    return members
+
+
+def is_import_member(data):
+    """Whether an archive member is a COFF short import object (an import
+    library's entry for one function of a DLL: Sig1 0, Sig2 0xFFFF, version
+    0; a bigobj object shares the signatures with version 2), which Rust
+    writes into a staticlib for each raw-dylib import on Windows."""
+    return data[:6] == b"\0\0\xff\xff\0\0"
+
+
+def strip_members(members, out):
+    """An archive at `out` of `members` (archive_members'), in their order,
+    each object without debug information and each import member as it is:
+    a stripper refuses an archive holding import members."""
+    work = out + ".members.d"
+    if os.path.isdir(work):
+        shutil.rmtree(work)
+    paths = []
+    objects = []
+    for k, (name, data) in enumerate(members):
+        d = os.path.join(work, str(k))
+        os.makedirs(d)
+        path = os.path.join(d, os.path.basename(name))
+        with open(path, "wb") as f:
+            f.write(data)
+        paths.append(path)
+        if not is_import_member(data):
+            objects.append(path)
+    strip_rsp = os.path.join(work, "strip.rsp")
+    with open(strip_rsp, "w") as f:
+        f.write("\n".join(p.replace(os.sep, "/") for p in objects) + "\n")
+    subprocess.run(os.environ.get("STRIP", "strip").split() + ["--strip-debug", "@" + strip_rsp], check=True)
+    ar_rsp = os.path.join(work, "ar.rsp")
+    with open(ar_rsp, "w") as f:
+        f.write("\n".join(p.replace(os.sep, "/") for p in paths) + "\n")
+    if os.path.exists(out):
+        os.remove(out)
+    ar = os.environ.get("AR", "ar").split()
+    subprocess.run(ar + ["rcsD", out, "@" + ar_rsp], check=True)
+    shutil.rmtree(work)
 
 
 def depfile_paths(text):
