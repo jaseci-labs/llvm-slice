@@ -133,9 +133,8 @@ case "$platform" in
         link_libs="-lmingw32 $mingw/libclang_rt.builtins.a -lmoldname -lmingwex -lmsvcrt -lpthread -ladvapi32 -lshell32 -luser32 -lkernel32"
         dest_cpu=x64
         # --clang-cl: on Windows configure.py asks no compiler its version, so
-        # this names the Clang, as an MSVC build's ClangCL would. OpenSSL is the
-        # clibs slice's, so no assembler is looked for.
-        configure_os="--dest-os=win --clang-cl=$LLVM_VERSION --openssl-no-asm"
+        # this names the Clang, as an MSVC build's ClangCL would.
+        configure_os="--dest-os=win --clang-cl=$LLVM_VERSION"
         series=windows
         exe=.exe
         ;;
