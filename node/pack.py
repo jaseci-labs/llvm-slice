@@ -58,6 +58,13 @@ def die(msg):
     sys.exit(f"node/pack.py: {msg}")
 
 
+def posix_rel(path, start):
+    """`path` relative to `start`, with forward slashes, as build.json names
+    every path whatever platform the slice was built on (Windows' Python
+    writes its own separator)."""
+    return os.path.relpath(path, start).replace(os.sep, "/")
+
+
 def mk_list(text, name):
     """The words of the make variable `name` (a `name := \\` list)."""
     m = re.search(rf"^{re.escape(name)} :=(.*?)(?:\n\n|\n[A-Za-z#])", text, re.M | re.S)
@@ -135,9 +142,9 @@ def target_facts(mk_dir, build, node, gen, mk_names, gen_sources):
                 continue
             d = os.path.normpath(w[2:].replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj")))
             if d.startswith(gen + os.sep) or d == gen:
-                d = "gen/" + os.path.relpath(d, gen) if d != gen else "gen"
+                d = "gen/" + posix_rel(d, gen) if d != gen else "gen"
             elif any(d == t or d.startswith(t + os.sep) for t in [os.path.join(node, "src"), os.path.join(node, "deps", "uv")]):
-                d = os.path.relpath(d, node)
+                d = posix_rel(d, node)
             else:
                 d = "include"
             if d not in facts["include"]:
@@ -238,7 +245,7 @@ def main():
                         for p in depfile_paths(f.read()):
                             p = os.path.normpath(p if os.path.isabs(p) else os.path.join(mk_dir, p))
                             if p.startswith(os.path.join(node, "deps", "uv") + os.sep):
-                                reads["uv"].add(os.path.relpath(p, node))
+                                reads["uv"].add(posix_rel(p, node))
             continue
         if "/obj.target/node_base/" not in target and "/obj.target/libnode/" not in target:
             continue
@@ -256,7 +263,7 @@ def main():
                         shutil.copyfile(p, os.path.join(dest, "gen", rel))
                         continue
                     if any(p.startswith(o + os.sep) for o in own):
-                        reads["node"].add(os.path.relpath(p, node))
+                        reads["node"].add(posix_rel(p, node))
                         continue
                     root = max((r for r in roots if p.startswith(r + os.sep)), key=len, default="")
                     if root == "":
