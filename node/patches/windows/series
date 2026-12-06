@@ -18,8 +18,8 @@
 # Node's gyp build does not read).
 #
 # The slice's own (origin "llvm-slice") are for what MSYS2 never builds, each
-# file saying why: bundled ICU and c-ares, a static OpenSSL, and Rust's
-# gnullvm target.
+# file saying why: bundled ICU and c-ares, a static OpenSSL, Rust's
+# gnullvm target, and the links that take a library whole under gyp's make.
 0004-Define-localtime_s-for-MinGW.patch 19b95bb9882c4e952d667279c4652384e7f4b3c2b9d190c73398d2a82692be80 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0004-Define-localtime_s-for-MinGW.patch
 0005-Remove-.lib-suffix-on-linked-libraries.patch df4ee2b86ebb029d26d65480c758e33e6d30a8423235b168f7bcf6ffaf963e67 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0005-Remove-.lib-suffix-on-linked-libraries.patch
 0007-Skip-sys-resource-and-unneeded-includes.patch 23138078f8efb7ef06bfe379f7ffbcbd2f7db226dadf6ba8eaad336073464ff5 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0007-Skip-sys-resource-and-unneeded-includes.patch
@@ -48,3 +48,4 @@ slice-icu-data-for-mingw.patch ab92e9650e818129dfbfe14207a430894c47fdf138c808ad5
 slice-cares-libraries.patch bf94777e5e15d914942dc75187c97bed7d68012a55c5328ea79441128ce5daaf . llvm-slice
 slice-openssl-static-libraries.patch e7ee5b774b7e1c36aa7d8986511ed4c64724724c85fd9079aa657bffd9d5cd53 . llvm-slice
 slice-rust-gnullvm.patch 2bf55bb804077f4d343de970fd9a12f9563a20af3d7b04f25314a929e0053317 . llvm-slice
+slice-make-obj-dir.patch 46680143f7d6299396617c64ee9612806ad5db741085a711dd09d3d1331948f3 . llvm-slice
