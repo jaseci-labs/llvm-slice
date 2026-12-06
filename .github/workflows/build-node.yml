@@ -9,13 +9,15 @@ name: Build Node slice
 #   node/<platform>/{lib,include,gen,build.json}
 #                      V8, ICU and Node's other dependencies prebuilt, their
 #                      headers, what Node's build generates, and how Node's
-#                      own C++ is compiled, for linux-x86_64, linux-aarch64
-#                      and macos-aarch64
+#                      own C++ is compiled, for linux-x86_64, linux-aarch64,
+#                      macos-aarch64 and windows-x86_64
 #   node/npm/, node/LICENSE, node/SOURCES.txt
 #
 # Built with the runtimes slice's libc++ and against the clibs slice's
 # libraries, the releases neojac pins (the inputs below). node/README.md has
-# the layout and how it is made.
+# the layout and how it is made. Windows' is built natively, in MSYS2's
+# CLANG64 shell (its make, patch and MinGW Python), by the LLVM release's
+# Clang against the runtimes slice's mingw-w64.
 #
 # Pull requests that touch the build run it without publishing.
 
@@ -68,6 +70,8 @@ jobs:
             runner: ubuntu-24.04-arm
           - platform: macos-aarch64
             runner: macos-26
+          - platform: windows-x86_64
+            runner: windows-2025
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
@@ -75,6 +79,11 @@ jobs:
       SRC_CACHE: ${{ github.workspace }}/../src
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The patches' sha256s and the shell scripts are the repository's
+      # bytes, not Git for Windows' CRLF checkout of them.
+      - name: Check out as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Free disk space
         if: runner.os == 'Linux'
@@ -84,11 +93,19 @@ jobs:
           path: ${{ env.SRC_CACHE }}
           key: node-src-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node/sources.txt', 'runtimes/sources.txt') }}
       - name: Rust
+        shell: bash
         run: |
           set -eu
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
+          # Windows: the crates are compiled for the ABI of the rest of Node,
+          # mingw-w64 with LLVM's libc++ (gnullvm); the host's (MSVC) Rust
+          # builds their build scripts and macros.
+          if [ "$RUNNER_OS" = Windows ]; then
+            rustup target add --toolchain "$RUST_VERSION" x86_64-pc-windows-gnullvm
+          fi
       - name: The runtimes and clibs slices
+        if: runner.os != 'Windows'
         run: |
           set -eu
           mkdir -p ../slices/runtimes ../slices/clibs
@@ -100,6 +117,7 @@ jobs:
           unzip -q -o "../slices/$RUNTIMES_ZIP" -d ../slices/runtimes
           unzip -q -o "../slices/$CLIBS_ZIP" -d ../slices/clibs
       - name: Node for ${{ matrix.platform }}
+        if: runner.os != 'Windows'
         run: |
           set -eu
           sh node/build.sh "${{ matrix.platform }}" "../slices/clibs/clibs/${{ matrix.platform }}" ../slices/runtimes out
@@ -107,6 +125,45 @@ jobs:
           # extended attributes on macOS, which the job that unpacks this
           # would write as files.
           COPYFILE_DISABLE=1 tar -czf node.tar.gz -C out .
+      - name: The runtimes and clibs slices (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p ../slices
+          gh release download "$RUNTIMES_RELEASE" -R "$GITHUB_REPOSITORY" -p "$RUNTIMES_ZIP" -D ../slices
+          gh release download "$CLIBS_RELEASE" -R "$GITHUB_REPOSITORY" -p "$CLIBS_ZIP" -D ../slices
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: CLANG64
+          update: false
+          # MSYS2's make, patch and tools, and its MinGW Python, which Node's
+          # MinGW support tests for; not its Clang: the LLVM release's builds.
+          install: >-
+            make
+            patch
+            tar
+            xz
+            unzip
+            curl
+            mingw-w64-clang-x86_64-python
+      - name: Node for windows-x86_64
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -eu
+          export WORK="$(cygpath -m "$WORK")" SRC_CACHE="$(cygpath -m "$SRC_CACHE")"
+          # cargo (rustup's) beside MSYS2's own programs.
+          export PATH="$PATH:$(cygpath -u "$USERPROFILE/.cargo/bin")"
+          # What the Windows build reads of the slices: libc++, mingw-w64
+          # and the target's runtime; the clibs for Windows.
+          mkdir -p ../slices/runtimes ../slices/clibs
+          unzip -q -o "../slices/$RUNTIMES_ZIP" 'libcxx/*' 'libunwind/*' 'libc/include/mingw-w64/*' 'targets/x86_64-windows-gnu/*' -d ../slices/runtimes
+          unzip -q -o "../slices/$CLIBS_ZIP" 'clibs/windows-x86_64/*' -d ../slices/clibs
+          df -h . "$WORK" || true
+          sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
+          tar -czf node.tar.gz -C out .
       - uses: actions/upload-artifact@v4
         with:
           name: node-${{ matrix.platform }}
@@ -132,7 +189,7 @@ jobs:
           set -eu
           mkdir -p tree
           for a in artifacts/*/*.tar.gz; do tar -xzf "$a" -C tree; done
-          for p in linux-x86_64 linux-aarch64 macos-aarch64; do
+          for p in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
             for f in build.json gen/node_javascript.cc gen/node_snapshot.cc lib/libv8_base_without_compiler.a; do
               test -f "tree/node/$p/$f" || { echo "::error::no node/$p/$f"; exit 1; }
             done
