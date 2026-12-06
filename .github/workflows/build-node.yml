@@ -207,6 +207,10 @@ jobs:
           ccache -z
           sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
           tar -czf node.tar.gz -C out .
+          # The node.exe the build made, for trying it and Node's own tests
+          # on Windows; not part of the slice.
+          mkdir -p node-exe
+          cp "$WORK/node/out/Release/node.exe" node-exe/
       - name: Compiler cache statistics (Windows)
         if: always() && runner.os == 'Windows'
         shell: msys2 {0}
@@ -217,6 +221,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/node-ccache
           key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: node.exe (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: node-exe-${{ matrix.platform }}
+          path: node-exe/node.exe
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: node-${{ matrix.platform }}
