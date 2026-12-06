@@ -183,6 +183,15 @@ if [ "$platform" = windows-x86_64 ]; then
     export PATH
 fi
 export CC="$bin/cc" CXX="$bin/c++" CC_host="$bin/cc" CXX_host="$bin/c++" LINK="$bin/c++"
+if [ "$platform" = windows-x86_64 ]; then
+    # configure.py, a native Python, runs CC itself (OpenSSL's version, from
+    # its header), and Windows runs no shell script for it: the compilers
+    # as the commands the wrappers run for a compile, which is all gyp's
+    # make uses CC and CXX for (it links with LINK).
+    CC="$LLVM/bin/clang.exe --target=$triple $cflags"
+    CXX="$LLVM/bin/clang++.exe --target=$triple -nostdinc++ -isystem $rt/libcxx/include -isystem $rt/targets/$tdir/include $cflags"
+    CC_host="$CC" CXX_host="$CXX"
+fi
 export AR="$LLVM/bin/llvm-ar" RANLIB="$LLVM/bin/llvm-ranlib" STRIP="$LLVM/bin/llvm-strip"
 
 src="$WORK/node"
@@ -200,6 +209,10 @@ lib="$clibs/lib"
     --shared-sqlite --shared-sqlite-includes="$inc" --shared-sqlite-libpath="$lib" \
     --shared-ffi --shared-ffi-includes="$inc" --shared-ffi-libpath="$lib")
 grep -q '"v8_enable_temporal_support": 1' "$src/config.gypi" || die "configure left Temporal out"
+# gyp's make keeps the link command configure saw. MSVC's link.exe, which
+# links the build scripts of Node's Rust crates (the MSVC host's Rust),
+# reads LINK as options of its own, so on Windows make runs without it.
+[ "$platform" != windows-x86_64 ] || unset LINK
 make -s -C "$src" -j"$JOBS"
 "$src/out/Release/node$exe" -e 'if (typeof Temporal !== "object" || process.versions.openssl === undefined) process.exit(1); console.log(process.version, process.versions.v8)'
 python3 -I "$NODE_DIR/pack.py" "$src" "$platform" "$out"
