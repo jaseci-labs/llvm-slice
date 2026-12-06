@@ -165,6 +165,16 @@ jobs:
             xz
             curl
             mingw-w64-clang-x86_64-python
+            mingw-w64-clang-x86_64-ccache
+      # The compiler cache of the last Windows build, kept whether or not
+      # that build got through (a run saves its own, below).
+      - name: Compiler cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/../ccache
+          key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: node-ccache-windows-x86_64-
       - name: Node for windows-x86_64
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -189,8 +199,24 @@ jobs:
           test -f ../slices/runtimes/libcxx/include/vector
           test -f ../slices/runtimes/targets/x86_64-windows-gnu/include/__config_site
           df -h .
+          # Each compile through ccache, which knows the compiler by the
+          # LLVM release it is (it is unpacked again by every run).
+          export COMPILER_LAUNCHER="$(cygpath -m "$(command -v ccache)")"
+          export CCACHE_DIR="$(cygpath -m "$GITHUB_WORKSPACE/../ccache")"
+          export CCACHE_COMPILERCHECK="string:$(grep '^LLVM_VERSION=' runtimes/lib.sh)" CCACHE_MAXSIZE=8G
+          ccache -z
           sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
           tar -czf node.tar.gz -C out .
+      - name: Compiler cache statistics (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: CCACHE_DIR="$(cygpath -m "$GITHUB_WORKSPACE/../ccache")" ccache -s || true
+      - name: Save the compiler cache (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/../ccache
+          key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
           name: node-${{ matrix.platform }}
