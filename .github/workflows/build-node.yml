@@ -145,7 +145,6 @@ jobs:
             patch
             tar
             xz
-            unzip
             curl
             mingw-w64-clang-x86_64-python
       - name: Node for windows-x86_64
@@ -158,9 +157,19 @@ jobs:
           export PATH="$PATH:$(cygpath -u "$USERPROFILE/.cargo/bin")"
           # What the Windows build reads of the slices: libc++, mingw-w64
           # and the target's runtime; the clibs for Windows.
+          # (Python's zipfile: MSYS2's unzip matched none of libcxx/'s
+          # members by a pattern.)
           mkdir -p ../slices/runtimes ../slices/clibs
-          unzip -q -o "../slices/$RUNTIMES_ZIP" 'libcxx/*' 'libunwind/*' 'libc/include/mingw-w64/*' 'targets/x86_64-windows-gnu/*' -d ../slices/runtimes
-          unzip -q -o "../slices/$CLIBS_ZIP" 'clibs/windows-x86_64/*' -d ../slices/clibs
+          python3 -I -c 'import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith(tuple(sys.argv[3:]))])' \
+            "../slices/$RUNTIMES_ZIP" ../slices/runtimes libcxx/ libunwind/ libc/include/mingw-w64/ targets/x86_64-windows-gnu/
+          python3 -I -c 'import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith(tuple(sys.argv[3:]))])' \
+            "../slices/$CLIBS_ZIP" ../slices/clibs clibs/windows-x86_64/
+          test -f ../slices/runtimes/libcxx/include/vector
+          test -f ../slices/runtimes/targets/x86_64-windows-gnu/include/__config_site
           df -h . "$WORK" || true
           sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
           tar -czf node.tar.gz -C out .
