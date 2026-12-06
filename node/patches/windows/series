@@ -44,3 +44,7 @@
 0112-v8-wasm-include-atomic.patch 830d543c5b2aa0ec910c77932c57e76d60ecb6d308cbd2fec98132181ff73e77 deps/v8 msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0112-v8-wasm-include-atomic.patch
 0113-rust-build-for-mingw.patch 5efab9c7ae5608bd3ae491f08e464754bf3a7d79760b5291e2a43571b82b64c5 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0113-rust-build-for-mingw.patch
 0114-gyp-use-posix-depfiles-with-mingw-make.patch 1395ae2425bada038766c065c50d9a075d69cf619a0b212c1bcb7cbd954f7e1f . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0114-gyp-use-posix-depfiles-with-mingw-make.patch
+slice-icu-data-for-mingw.patch ab92e9650e818129dfbfe14207a430894c47fdf138c808ad5f8e4afc2c950f8c . llvm-slice
+slice-cares-libraries.patch bf94777e5e15d914942dc75187c97bed7d68012a55c5328ea79441128ce5daaf . llvm-slice
+slice-openssl-static-libraries.patch e7ee5b774b7e1c36aa7d8986511ed4c64724724c85fd9079aa657bffd9d5cd53 . llvm-slice
+slice-rust-gnullvm.patch 2bf55bb804077f4d343de970fd9a12f9563a20af3d7b04f25314a929e0053317 . llvm-slice
