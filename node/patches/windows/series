@@ -49,3 +49,4 @@ slice-cares-libraries.patch bf94777e5e15d914942dc75187c97bed7d68012a55c5328ea794
 slice-openssl-static-libraries.patch e7ee5b774b7e1c36aa7d8986511ed4c64724724c85fd9079aa657bffd9d5cd53 . llvm-slice
 slice-rust-gnullvm.patch 2bf55bb804077f4d343de970fd9a12f9563a20af3d7b04f25314a929e0053317 . llvm-slice
 slice-make-obj-dir.patch 46680143f7d6299396617c64ee9612806ad5db741085a711dd09d3d1331948f3 . llvm-slice
+slice-embedtest-municode.patch 65d093c8e09f23961b58135fcadfe4e32fe7fcdc32abb88b9ce3c3cd27b25c7e . llvm-slice
