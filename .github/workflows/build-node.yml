@@ -172,7 +172,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/cache/restore@v4
         with:
-          path: ${{ github.workspace }}/../ccache
+          path: ${{ runner.temp }}/node-ccache
           key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: node-ccache-windows-x86_64-
       - name: Node for windows-x86_64
@@ -202,7 +202,7 @@ jobs:
           # Each compile through ccache, which knows the compiler by the
           # LLVM release it is (it is unpacked again by every run).
           export COMPILER_LAUNCHER="$(cygpath -m "$(command -v ccache)")"
-          export CCACHE_DIR="$(cygpath -m "$GITHUB_WORKSPACE/../ccache")"
+          export CCACHE_DIR="$(cygpath -m "$RUNNER_TEMP/node-ccache")"
           export CCACHE_COMPILERCHECK="string:$(grep '^LLVM_VERSION=' runtimes/lib.sh)" CCACHE_MAXSIZE=8G
           ccache -z
           sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
@@ -210,12 +210,12 @@ jobs:
       - name: Compiler cache statistics (Windows)
         if: always() && runner.os == 'Windows'
         shell: msys2 {0}
-        run: CCACHE_DIR="$(cygpath -m "$GITHUB_WORKSPACE/../ccache")" ccache -s || true
+        run: CCACHE_DIR="$(cygpath -m "$RUNNER_TEMP/node-ccache")" ccache -s || true
       - name: Save the compiler cache (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/cache/save@v4
         with:
-          path: ${{ github.workspace }}/../ccache
+          path: ${{ runner.temp }}/node-ccache
           key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
