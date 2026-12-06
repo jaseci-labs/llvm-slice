@@ -306,6 +306,12 @@ def main():
         elif inside and os.path.basename(w) in archives and os.path.basename(w) not in whole:
             whole.append(os.path.basename(w))
     libs = [w[2:] for w in mk_list(node_mk, "LIBS") if w.startswith("-l")]
+    # mingw-w64: -pthread on the link is winpthreads (-lpthread), which the
+    # driver's defaults do not link and Node's C++ needs (V8's Abseil keeps
+    # its per-thread identity in a pthread key there). On Linux and macOS
+    # the threads are the C library's, which every program links.
+    if platform.startswith("windows-") and "-pthread" in flags and "pthread" not in libs:
+        libs.append("pthread")
     # Static libraries `node` links by path in LIBS: the Rust crates V8's
     # Temporal is built on (libnode_crates.a, cargo's).
     for w in mk_list(node_mk, "LIBS"):
