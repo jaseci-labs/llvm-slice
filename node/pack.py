@@ -66,6 +66,14 @@ def posix_rel(path, start):
     return os.path.relpath(path, start).replace(os.sep, "/")
 
 
+def make_dir_path(word, mk_dir, node, build):
+    """A directory a make file names ($(srcdir)/..., $(obj)/..., or a path
+    relative to where make runs, as gyp writes one on Windows) as an
+    absolute, normalized path."""
+    d = word.replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj"))
+    return os.path.normpath(d if os.path.isabs(d) else os.path.join(mk_dir, d))
+
+
 def mk_list(text, name):
     """The words of the make variable `name` (a `name := \\` list)."""
     m = re.search(rf"^{re.escape(name)} :=(.*?)(?:\n\n|\n[A-Za-z#])", text, re.M | re.S)
@@ -230,7 +238,7 @@ def target_facts(mk_dir, build, node, gen, mk_names, gen_sources):
         for w in mk_list(text, "INCS_Release"):
             if not w.startswith("-I"):
                 continue
-            d = os.path.normpath(w[2:].replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj")))
+            d = make_dir_path(w[2:], mk_dir, node, build)
             if d.startswith(gen + os.sep) or d == gen:
                 d = "gen/" + posix_rel(d, gen) if d != gen else "gen"
             elif any(d == t or d.startswith(t + os.sep) for t in [os.path.join(node, "src"), os.path.join(node, "deps", "uv")]):
@@ -323,8 +331,7 @@ def main():
     for w in mk_list(base_mk, "INCS_Release"):
         if not w.startswith("-I"):
             continue
-        d = w[2:].replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj"))
-        roots.append(os.path.normpath(d))
+        roots.append(make_dir_path(w[2:], mk_dir, node, build))
     own = [os.path.join(node, "src"), os.path.join(node, "deps", "uv"), gen]
     placed = {}
     reads = {"node": set(), "uv": set()}
