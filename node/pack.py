@@ -3,8 +3,9 @@
     python3 node/pack.py <node> <platform> <out>
 
 <node> is an unpacked Node release, configured and built by node/build.sh
-(out/Release/ holds the build; out/*.mk are gyp's make files, which say what
-each target compiles and links). Writes, under <out>/node/:
+(out/Release/ holds the build; out/*.mk, or on Windows the *.mk at the tree's
+top, are gyp's make files, which say what each target compiles and links).
+Writes, under <out>/node/:
 
   <platform>/lib/          the static libraries `node` links that the toolchain
                            ships prebuilt: V8 and what V8 is built on, ICU,
@@ -90,7 +91,13 @@ def whole_archive(thin, out):
         members = [m if os.path.isabs(m) else os.path.join(base, m) for m in listed]
         if os.path.exists(out):
             os.remove(out)
-        subprocess.run(ar + ["rcsD", out] + members, check=True)
+        # The members in a response file: V8's archives name more than a
+        # command line holds on Windows (32767 characters).
+        rsp = out + ".members"
+        with open(rsp, "w") as f:
+            f.write("\n".join(m.replace(os.sep, "/") for m in members) + "\n")
+        subprocess.run(ar + ["rcsD", out, "@" + rsp], check=True)
+        os.remove(rsp)
     # Without debug information, as every slice ships its libraries: Node's
     # build compiles macOS with -gdwarf-2 (gyp's Xcode default), which makes
     # V8's archives gigabytes. STRIP names the stripper (the LLVM release's
@@ -159,7 +166,10 @@ def main():
     platform = sys.argv[2]
     build = os.path.join(node, "out", "Release")
     gen = os.path.join(build, "obj", "gen")
-    mk_dir = os.path.join(node, "out")
+    # Where gyp wrote the make files, and where make ran (the depfiles'
+    # relative paths start there): tools/gyp_node.py has gyp write them into
+    # out/, but on Windows (a win32 Python) into the tree's top.
+    mk_dir = node if platform.startswith("windows-") else os.path.join(node, "out")
     with open(os.path.join(mk_dir, "node.target.mk")) as f:
         node_mk = f.read()
     with open(os.path.join(mk_dir, "node_base.target.mk")) as f:
