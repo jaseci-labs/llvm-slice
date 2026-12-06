@@ -26,6 +26,9 @@
 #   <runtimes>  the runtimes slice's tree (runtimes-v<llvm>-<revision>)
 #   <out>       where node/pack.py writes node/<platform>/ and node/npm/
 #
+# On Windows COMPILER_LAUNCHER, when set, names a program each compile is run
+# through (a compiler cache: ccache).
+#
 # The build runs Node's own tests' smoke check (node -e) before packing.
 NODE_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNTIMES_DIR="$NODE_DIR/../runtimes"
@@ -188,9 +191,15 @@ if [ "$platform" = windows-x86_64 ]; then
     # its header), and Windows runs no shell script for it: the compilers
     # as the commands the wrappers run for a compile, which is all gyp's
     # make uses CC and CXX for (it links with LINK).
-    CC="$LLVM/bin/clang.exe --target=$triple $cflags"
-    CXX="$LLVM/bin/clang++.exe --target=$triple -nostdinc++ -isystem $rt/libcxx/include -isystem $rt/targets/$tdir/include $cflags"
-    CC_host="$CC" CXX_host="$CXX"
+    # COMPILER_LAUNCHER (ccache, say) runs each compile when it is set.
+    launch="${COMPILER_LAUNCHER:+$COMPILER_LAUNCHER }"
+    CC="$launch$LLVM/bin/clang.exe --target=$triple $cflags"
+    CXX="$launch$LLVM/bin/clang++.exe --target=$triple -nostdinc++ -isystem $rt/libcxx/include -isystem $rt/targets/$tdir/include $cflags"
+    # gyp builds every target a second time, for a host toolset, whenever
+    # CC_host or CXX_host is set (CrossCompileRequested), V8 among them; a
+    # native build has none (configure sets want_separate_host_toolset 0),
+    # and gyp's make falls back to CC and CXX for the host's tools.
+    unset CC_host CXX_host
 fi
 export AR="$LLVM/bin/llvm-ar" RANLIB="$LLVM/bin/llvm-ranlib" STRIP="$LLVM/bin/llvm-strip"
 
