@@ -112,9 +112,10 @@ def whole_archive(thin, out):
 
 def archive_members(path):
     """An ordinary archive's members, in order, as (name, bytes): the GNU and
-    COFF formats' (a name ending in '/', or '/<offset>' into the '//' table)
-    and the BSD format's ('#1/<length>', the name before the data); the
-    symbol tables left out."""
+    COFF formats' (a name ending in '/', or '/<offset>' into the '//' table,
+    where GNU ends a name with '/\\n' and COFF with a NUL) and the BSD
+    format's ('#1/<length>', the name before the data); the symbol tables
+    left out."""
     with open(path, "rb") as f:
         data = f.read()
     members = []
@@ -137,8 +138,10 @@ def archive_members(path):
             if name.startswith("__.SYMDEF"):
                 continue
         elif raw.startswith("/"):
+            # GNU ends a long name with "/\n", COFF with a NUL.
             start = int(raw[1:])
-            name = names[start : names.index(b"/\n", start)].decode()
+            end = min(e for e in (names.find(b"/\n", start), names.find(b"\0", start)) if e >= 0)
+            name = names[start:end].decode()
         else:
             name = raw[:-1] if raw.endswith("/") else raw
         members.append((name, body))
