@@ -32,6 +32,10 @@ on:
         description: "Build and check the slice, but do not publish it"
         type: boolean
         default: true
+      only:
+        description: "Build this platform's part alone (a platform name), and neither pack nor publish; empty builds every part"
+        type: string
+        default: ""
   pull_request:
     paths:
       - "node/**"
@@ -59,19 +63,33 @@ env:
   CLIBS_ZIP: clibs-2026.11-dev.zip
 
 jobs:
+  # The platforms to build: every one, or the one `only` names.
+  platforms:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -eu
+          all='[
+            {"platform": "linux-x86_64", "runner": "ubuntu-24.04"},
+            {"platform": "linux-aarch64", "runner": "ubuntu-24.04-arm"},
+            {"platform": "macos-aarch64", "runner": "macos-26"},
+            {"platform": "windows-x86_64", "runner": "windows-2025"}
+          ]'
+          include="$(echo "$all" | jq -c --arg only "${ONLY:-}" 'map(select($only == "" or .platform == $only))')"
+          [ "$include" != "[]" ] || { echo "::error::no platform $ONLY"; exit 1; }
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [platforms]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x86_64
-            runner: ubuntu-24.04
-          - platform: linux-aarch64
-            runner: ubuntu-24.04-arm
-          - platform: macos-aarch64
-            runner: macos-26
-          - platform: windows-x86_64
-            runner: windows-2025
+        include: ${{ fromJSON(needs.platforms.outputs.include) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
@@ -170,7 +188,7 @@ jobs:
             "../slices/$CLIBS_ZIP" ../slices/clibs clibs/windows-x86_64/
           test -f ../slices/runtimes/libcxx/include/vector
           test -f ../slices/runtimes/targets/x86_64-windows-gnu/include/__config_site
-          df -h . "$WORK" || true
+          df -h .
           sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
           tar -czf node.tar.gz -C out .
       - uses: actions/upload-artifact@v4
@@ -181,6 +199,8 @@ jobs:
 
   pack:
     needs: [build]
+    # A one-platform build (`only`) is a check of that part, not a slice.
+    if: ${{ !inputs.only }}
     runs-on: ubuntu-24.04
     env:
       REVISION: ${{ inputs.revision || '0' }}
