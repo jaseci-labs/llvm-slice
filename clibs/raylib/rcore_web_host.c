@@ -5,8 +5,8 @@
 *   The window is a canvas of the page and the graphics device its WebGL 2 context, which the
 *   module reaches through the OpenGL ES 3.0 calls it imports. The page gives the module the
 *   few things below (web_host_*), and tells it what its user does by calling what the module
-*   exports (web_key, web_mouse_move, ...), which the module takes in when it next polls its
-*   input.
+*   exports (web_key, web_mouse_move, web_gamepad_button, ...), which the module takes in when
+*   it next polls its input.
 *
 *   A program's loop is the one it writes for a desktop: the page suspends the module where a
 *   desktop waits. SwapScreenBuffer (web_host_frame) returns when the page has shown the frame
@@ -33,6 +33,7 @@ extern void web_host_fullscreen(int on);            // Ask for the canvas to fil
 extern void web_host_title(const char *title);
 extern void web_host_cursor(int captured);          // Ask for the pointer to be captured, or let it go
 extern void web_host_cursor_shown(int shown);
+extern void web_host_gamepad_vibration(int gamepad, float left, float right, float seconds);   // Shake a gamepad that can be
 
 //----------------------------------------------------------------------------------
 // What the page calls
@@ -42,12 +43,16 @@ extern void web_host_cursor_shown(int shown);
 // the middle of a frame's end. What it tells is kept in the order told, and takes effect
 // when the frame's input is polled, after the frame before has been closed: so a key that
 // went down since the last poll is one pressed in the next frame, as a desktop's is.
-typedef enum { WEB_KEY, WEB_CHAR, WEB_MOUSE_MOVE, WEB_MOUSE_BUTTON, WEB_MOUSE_WHEEL, WEB_CURSOR_CAPTURED, WEB_FULLSCREEN, WEB_FOCUSED } WebEventKind;
+typedef enum {
+    WEB_KEY, WEB_CHAR, WEB_MOUSE_MOVE, WEB_MOUSE_BUTTON, WEB_MOUSE_WHEEL, WEB_CURSOR_CAPTURED, WEB_FULLSCREEN, WEB_FOCUSED,
+    WEB_GAMEPAD, WEB_GAMEPAD_BUTTON, WEB_GAMEPAD_AXIS
+} WebEventKind;
 
 typedef struct WebEvent {
     WebEventKind kind;
-    int a, b, c;            // A key, whether it is down and whether it repeats; a button and whether it is down; a codepoint; a state
-    float x, y, dx, dy;     // The pointer's place and how far it moved; the wheel's turn
+    int a, b, c;            // A key, whether it is down and whether it repeats; a button and whether it is down; a codepoint; a state;
+                            // a gamepad, with whether it is there and how many axes it has, or its button and whether it is down, or its axis
+    float x, y, dx, dy;     // The pointer's place and how far it moved; the wheel's turn; where a gamepad's axis is
 } WebEvent;
 
 #define WEB_MAX_EVENTS 256
@@ -114,6 +119,48 @@ WEB_EXPORT(web_fullscreen)(int on)
 WEB_EXPORT(web_focused)(int focused)
 {
     WebTold((WebEvent){ .kind = WEB_FOCUSED, .a = focused });
+}
+
+// The names of the gamepads the page told of, each until its gamepad is heard of.
+static char webGamepadNames[MAX_GAMEPADS][MAX_GAMEPAD_NAME_LENGTH] = { 0 };
+
+// A gamepad is there, with a name and so many axes, or is gone. A browser shows a page a
+// gamepad only once its user has pressed a button of it, so one that is plugged in is there
+// from that press. The name is in memory web_alloc gave, and is freed here.
+WEB_EXPORT(web_gamepad)(int gamepad, int connected, char *name, int axes)
+{
+    if ((gamepad >= 0) && (gamepad < MAX_GAMEPADS))
+    {
+        snprintf(webGamepadNames[gamepad], MAX_GAMEPAD_NAME_LENGTH, "%s", (name != NULL)? name : "");
+        WebTold((WebEvent){ .kind = WEB_GAMEPAD, .a = gamepad, .b = connected, .c = axes });
+    }
+
+    RL_FREE(name);
+}
+
+// A button of raylib's (GAMEPAD_BUTTON_*) went down or came up.
+WEB_EXPORT(web_gamepad_button)(int gamepad, int button, int down)
+{
+    WebTold((WebEvent){ .kind = WEB_GAMEPAD_BUTTON, .a = gamepad, .b = button, .c = down });
+}
+
+// An axis of raylib's (GAMEPAD_AXIS_*) is at value: a stick's from -1 to 1, a trigger's from
+// -1, let go, to 1. An axis told of again before the module has polled is where it was last told.
+WEB_EXPORT(web_gamepad_axis)(int gamepad, int axis, float value)
+{
+    for (int i = webEventCount - 1; i >= 0; i--)
+    {
+        WebEvent *told = &webEvents[i];
+
+        if ((told->kind == WEB_GAMEPAD) && (told->a == gamepad)) break;
+        if ((told->kind == WEB_GAMEPAD_AXIS) && (told->a == gamepad) && (told->b == axis))
+        {
+            told->x = value;
+            return;
+        }
+    }
+
+    WebTold((WebEvent){ .kind = WEB_GAMEPAD_AXIS, .a = gamepad, .b = axis, .x = value });
 }
 
 WEB_EXPORT(web_close)(void)
@@ -188,6 +235,34 @@ static void WebHeard(const WebEvent *event)
         {
             if (event->a) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
             else FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
+        } break;
+        case WEB_GAMEPAD:
+        {
+            int gamepad = event->a;
+            if ((gamepad < 0) || (gamepad >= MAX_GAMEPADS)) break;
+
+            // A gamepad that came or went holds nothing down, and its triggers are let go.
+            for (int i = 0; i < MAX_GAMEPAD_BUTTONS; i++) CORE.Input.Gamepad.currentButtonState[gamepad][i] = 0;
+            for (int i = 0; i < MAX_GAMEPAD_AXES; i++) CORE.Input.Gamepad.axisState[gamepad][i] = 0.0f;
+            CORE.Input.Gamepad.axisState[gamepad][GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f;
+            CORE.Input.Gamepad.axisState[gamepad][GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+
+            CORE.Input.Gamepad.ready[gamepad] = event->b? true : false;
+            CORE.Input.Gamepad.axisCount[gamepad] = event->b? ((event->c < MAX_GAMEPAD_AXES)? event->c : MAX_GAMEPAD_AXES) : 0;
+            snprintf(CORE.Input.Gamepad.name[gamepad], MAX_GAMEPAD_NAME_LENGTH, "%s", event->b? webGamepadNames[gamepad] : "");
+        } break;
+        case WEB_GAMEPAD_BUTTON:
+        {
+            if ((event->a < 0) || (event->a >= MAX_GAMEPADS) || (event->b <= 0) || (event->b >= MAX_GAMEPAD_BUTTONS)) break;
+
+            CORE.Input.Gamepad.currentButtonState[event->a][event->b] = event->c? 1 : 0;
+            if (event->c) CORE.Input.Gamepad.lastButtonPressed = event->b;
+        } break;
+        case WEB_GAMEPAD_AXIS:
+        {
+            if ((event->a < 0) || (event->a >= MAX_GAMEPADS) || (event->b < 0) || (event->b >= MAX_GAMEPAD_AXES)) break;
+
+            CORE.Input.Gamepad.axisState[event->a][event->b] = event->x;
         } break;
         default: break;
     }
@@ -345,8 +420,23 @@ void OpenURL(const char *url) { }
 // Module Functions Definition: Inputs
 //----------------------------------------------------------------------------------
 
+// A browser maps a gamepad itself, to the standard layout, and takes no mappings.
 int SetGamepadMappings(const char *mappings) { return 0; }
-void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration) { }
+
+// The page shakes the gamepad where the browser and the gamepad can: its strong motor is the
+// left one and its weak motor the right.
+void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration)
+{
+    if ((gamepad < 0) || (gamepad >= MAX_GAMEPADS) || !CORE.Input.Gamepad.ready[gamepad] || (duration <= 0.0f)) return;
+
+    if (leftMotor < 0.0f) leftMotor = 0.0f;
+    if (leftMotor > 1.0f) leftMotor = 1.0f;
+    if (rightMotor < 0.0f) rightMotor = 0.0f;
+    if (rightMotor > 1.0f) rightMotor = 1.0f;
+    if (duration > MAX_GAMEPAD_VIBRATION_TIME) duration = MAX_GAMEPAD_VIBRATION_TIME;
+
+    web_host_gamepad_vibration(gamepad, leftMotor, rightMotor, duration);
+}
 
 void SetMousePosition(int x, int y)
 {
@@ -375,6 +465,11 @@ void PollInputEvents(void)
     }
 
     for (int i = 0; i < MAX_MOUSE_BUTTONS; i++) CORE.Input.Mouse.previousButtonState[i] = CORE.Input.Mouse.currentButtonState[i];
+
+    for (int i = 0; i < MAX_GAMEPADS; i++)
+    {
+        for (int k = 0; k < MAX_GAMEPAD_BUTTONS; k++) CORE.Input.Gamepad.previousButtonState[i][k] = CORE.Input.Gamepad.currentButtonState[i][k];
+    }
 
     CORE.Input.Mouse.previousWheelMove = CORE.Input.Mouse.currentWheelMove;
     CORE.Input.Mouse.currentWheelMove = (Vector2){ 0.0f, 0.0f };
